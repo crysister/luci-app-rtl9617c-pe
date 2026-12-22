@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 LUCI_TITLE:=LuCI dashboard and control panel for Realtek Taurus (RTL9617C/9615C/9607DM) PE0/PE1 coprocessors
-LUCI_DEPENDS:=@TARGET_rtl9617c +luci-base +rtl9617c-pe-offload
+LUCI_DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c) +luci-base +rtl9617c-pe-offload
 LUCI_PKGARCH:=all
 PKG_VERSION:=2.1.0
 PKG_RELEASE:=4

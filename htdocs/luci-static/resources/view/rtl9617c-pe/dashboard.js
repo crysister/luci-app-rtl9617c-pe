@@ -766,7 +766,7 @@ return view.extend({
 		dom.content(self.dynNode || self.rootNode, [
 			E('div', { 'class': 'rp-header' }, [
 				E('div', {}, [
-					E('div', { 'class': 'rp-eyebrow' }, 'RTL9617C TAURUS COPROCESSOR'),
+					E('div', { 'class': 'rp-eyebrow' }, ((st && st.soc) || 'RTL9617C') + ' TAURUS COPROCESSOR'),
 					E('h2', {}, _('PE Coprocessor Dashboard')),
 					E('div', { 'class': 'rp-note' }, wfoLocked
 						? _('Monitor PE0/PE1 real-time clocks and kernel Dual-PE Wi-Fi Hardware Offload (WFO) telemetry across active radios.')

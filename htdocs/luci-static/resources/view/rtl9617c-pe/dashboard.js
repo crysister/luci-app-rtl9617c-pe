@@ -283,7 +283,7 @@ return view.extend({
 
 		var wifiText, wifiTone, wifiBadge, wifiSub;
 		if (wfoActive) {
-			wifiText = _('Wireless WFO active (%s) · %s').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio.bin');
+			wifiText = _('Wireless WFO active (%s) · %s').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio-{rx,tx}.bin');
 			wifiTone = 'good';
 			wifiBadge = _('WFO Active');
 			wifiSub = _('Dual-PE Wi-Fi hardware offload is active (PE0 RX/uplink + PE1 TX/downlink A-MSDU, zero ARM forwarding overhead).');
@@ -293,7 +293,7 @@ return view.extend({
 			wifiBadge = _('WFO Disabled');
 			wifiSub = _('rtl9617c-wfo is disabled in /etc/modules.conf so PE0/PE1 can run general data-plane offloads; select "Hardware Wi-Fi Offload (WFO)" below to re-enable after reboot.');
 		} else if (wifi.wfo_available) {
-			wifiText = _('Wireless ready (%s) · WFO firmware installed (%s)').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio.bin');
+			wifiText = _('Wireless ready (%s) · WFO firmware installed (%s)').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio-{rx,tx}.bin');
 			wifiTone = 'good';
 			wifiBadge = _('Available');
 			wifiSub = _('On wireless models in the same SoC family with WFO firmware installed, you can switch to Wi-Fi hardware offload here.');
@@ -346,7 +346,7 @@ return view.extend({
 		]);
 
 		/* 2. Mode selection bar + One-click disable all */
-		var wfoLockTip = _('Managed by kernel Wi-Fi WFO (pe-radio.bin)');
+		var wfoLockTip = _('Managed by kernel Wi-Fi WFO (pe-radio-{rx,tx}.bin)');
 		var pendingMode = st.reboot_required ? st.pending_mode : null;
 		var pendingLabel = pendingMode ? modeTitle(pendingMode) : '';
 		var disableAllTip = wfoLocked
@@ -439,7 +439,7 @@ return view.extend({
 			]),
 			rebootBanner,
 			E('p', { 'class': 'rp-note' }, wfoLocked
-				? _('PE0/PE1 are currently owned by kernel rtw89 + pe-radio.bin Wi-Fi Hardware Offload (WFO), so live wired feature toggles and clock-gating controls are locked. You can select "General Data-Plane Offload (Shared)" or "Power Saving (All Off)" above to disable rtl9617c-wfo and switch PE0/PE1 after reboot.')
+				? _('PE0/PE1 are currently owned by kernel rtw89 + pe-radio-{rx,tx}.bin Wi-Fi Hardware Offload (WFO), so live wired feature toggles and clock-gating controls are locked. You can select "General Data-Plane Offload (Shared)" or "Power Saving (All Off)" above to disable rtl9617c-wfo and switch PE0/PE1 after reboot.')
 				: _('In "General Data-Plane Offload" mode, multiple wired offload features share the same bare-metal firmware without exclusive conflict (even on wireless models once WFO is disabled via reboot). When a PE core has no active features, it is automatically reset and clock-gated (PD_OFFLOAD) to reduce power consumption and heat.'))
 		].filter(Boolean));
 
@@ -473,14 +473,14 @@ return view.extend({
 					E('div', {}, _('Busy / Window: %s').format(busyWindowStr))
 				];
 				var wMeta = isPe0 ? wCommonMeta.concat([
-					E('div', {}, [ _('WFO Firmware:'), ' ', E('span', { 'class': 'rp-mono' }, w.firmware || 'rtl9617c/pe-radio.bin') ]),
+					E('div', {}, [ _('WFO Firmware:'), ' ', E('span', { 'class': 'rp-mono' }, w.firmware || 'rtl9617c/pe-radio-rx.bin') ]),
 					E('div', {}, _('Attached Radios: %d (%s)').format(w.radios || 0, (w.vps && w.vps.length) ? w.vps.join(', ') : '--')),
 					E('div', {}, _('Air Captured: %s').format(fmtCount(w.cap || 0))),
 					E('div', {}, _('HW Uplink Fwd: %s').format(fmtCount(w.ul_fwd || 0))),
 					E('div', {}, _('Uplink A-MSDU: %s').format(fmtCount(w.ul_amsdu || 0))),
 					E('div', {}, _('NI Busy / Faults: %s / %s').format(fmtCount(w.ni_busy || 0), String(w.faults || 0)))
 				]) : wCommonMeta.concat([
-					E('div', {}, [ _('WFO Firmware:'), ' ', E('span', { 'class': 'rp-mono' }, w.firmware || 'rtl9617c/pe-radio.bin') ]),
+					E('div', {}, [ _('WFO Firmware:'), ' ', E('span', { 'class': 'rp-mono' }, w.firmware || 'rtl9617c/pe-radio-tx.bin') ]),
 					E('div', {}, _('Attached Radios: %d (%s)').format(w.radios || 0, (w.cpus && w.cpus.length) ? w.cpus.join(', ') : '--')),
 					E('div', {}, _('NI Sent / Reclaimed: %s / %s').format(fmtCount(w.ni_sent || 0), fmtCount(w.ni_rec || 0))),
 					E('div', {}, _('HW MPDU / A-MSDU: %s / %s').format(fmtCount(w.mpdu || 0), fmtCount(w.amsdu || 0))),

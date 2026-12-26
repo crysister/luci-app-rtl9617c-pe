@@ -41,7 +41,7 @@
 <div align="center">
   <img src="docs/images/pe-wfo.png" alt="天邑 TYFZA1 PE 协处理器无线 WFO 运行看板" width="95%" />
   <br />
-  <sub>Tianyi TYFZA1 实机：内核 <code>rtw89 + rtl9617c/pe-radio.bin</code> 无线 WFO 运行中，PE0 承接上行 RX WFO、PE1 承接下行 TX WFO</sub>
+  <sub>Tianyi TYFZA1 实机：内核 <code>rtw89 + rtl9617c/pe-radio-{rx,tx}.bin</code> 无线 WFO 运行中，PE0 承接上行 RX WFO、PE1 承接下行 TX WFO</sub>
 </div>
 
 ---

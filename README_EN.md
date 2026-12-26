@@ -40,7 +40,7 @@
 <div align="center">
   <img src="docs/images/en/pe-wfo.png" alt="Tianyi TYFZA1 PE Coprocessor Wi-Fi WFO Dashboard" width="95%" />
   <br />
-  <sub>Live Tianyi TYFZA1 capture: kernel <code>rtw89 + rtl9617c/pe-radio.bin</code> active across 2/2 radios — PE0 handling RX Uplink WFO and PE1 handling TX Downlink WFO</sub>
+  <sub>Live Tianyi TYFZA1 capture: kernel <code>rtw89 + rtl9617c/pe-radio-{rx,tx}.bin</code> active across 2/2 radios — PE0 handling RX Uplink WFO and PE1 handling TX Downlink WFO</sub>
 </div>
 
 ---

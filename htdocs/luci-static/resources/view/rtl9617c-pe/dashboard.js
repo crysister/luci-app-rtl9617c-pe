@@ -70,6 +70,12 @@ var callGetLog = rpc.declare({
 	params: [ 'core' ]
 });
 
+var callRecoverWfo = rpc.declare({
+	object: 'luci.rtl9617c-pe',
+	method: 'recover_wfo',
+	reject: true
+});
+
 var callReboot = rpc.declare({
 	object: 'system',
 	method: 'reboot',
@@ -138,6 +144,33 @@ function fmtBytes(b) {
 
 function badge(text, tone) {
 	return E('span', { 'class': 'rp-badge' + (tone ? ' rp-' + tone : '') }, text);
+}
+
+function watchdogBadge(wdState, isFault) {
+	if (wdState === 'degraded')
+		return badge(_('Degraded (Host CPU)'), 'danger');
+	if (wdState === 'recovering')
+		return badge(_('Recovering'), 'warn');
+	if (isFault)
+		return badge(_('Fault Protected'), 'danger');
+	return badge(_('WFO Running'), 'good');
+}
+
+function fmtWatchdogSummary(wd) {
+	var st = (wd && wd.state) || 'ok';
+	var rec = Number(wd && wd.recoveries) || 0;
+	var hangs = Number(wd && wd.hangs) || 0;
+	var faults = Number(wd && wd.faults) || 0;
+	return _('Watchdog: %s · Recoveries: %d (Hangs: %d, Faults: %d)').format(st, rec, hangs, faults);
+}
+
+function cleanWatchdogReason(reason) {
+	if (!reason)
+		return '';
+	var s = String(reason).trim();
+	if (!s || s === 'none' || s === '-')
+		return '';
+	return s;
 }
 
 function meterClass(permille) {
@@ -229,6 +262,35 @@ return view.extend({
 		]);
 	},
 
+	confirmRecoverWfo: function(wdState) {
+		var self = this;
+		var msg = (wdState === 'degraded')
+			? _('Attempt to reload and recover PE0/PE1 Wi-Fi Hardware Offload (WFO) from Host CPU degraded mode? Wireless traffic will briefly pause during PE reset.')
+			: _('Reset and recover PE0/PE1 Wi-Fi Hardware Offload (WFO) now? Wireless traffic will briefly pause while firmware reloads.');
+		ui.showModal(_('Confirm WFO PE Reset'), [
+			E('p', {}, msg),
+			E('div', { 'class': 'right' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-neutral',
+					'click': ui.hideModal
+				}, _('Cancel')),
+				' ',
+				E('button', {
+					'type': 'button',
+					'class': 'cbi-button cbi-button-apply important',
+					'click': function() {
+						ui.hideModal();
+						return self.runAction(
+							callRecoverWfo(),
+							_('Triggered WFO PE recovery; waiting for PE0/PE1 firmware reload.')
+						);
+					}
+				}, _('Reset WFO PE'))
+			])
+		]);
+	},
+
 	refreshNow: function() {
 		var self = this;
 		var skipRules = !!self.wfoLocked;
@@ -268,9 +330,14 @@ return view.extend({
 		var radios = wifi.radios || [];
 		var wfoLocked = !!(st.wfo_locked || wifi.wfo_kernel_managed);
 		var wfoActive = !!wifi.wfo_active;
+		var wfoWd = st.wfo_watchdog || {};
+		var wfoWdState = wfoWd.state || 'ok';
+		var wfoWdReason = cleanWatchdogReason(wfoWd.last_reason);
+		var showWfoControls = wfoActive || wfoWdState === 'degraded' || wfoWdState === 'recovering';
 
 		var activeFeatures = features.filter(function(f) { return f.enabled; });
 		var anyRunning = cores.some(function(c) { return c.state === 'running'; });
+		var anyWfoFault = cores.some(function(c) { return c.owner === 'kernel_wfo' && c.state === 'fault'; });
 
 		/* 1. Top hardware KPI summary */
 		function modeTitle(m) {
@@ -282,11 +349,23 @@ return view.extend({
 		}
 
 		var wifiText, wifiTone, wifiBadge, wifiSub;
-		if (wfoActive) {
-			wifiText = _('Wireless WFO active (%s) · %s').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio-{rx,tx}.bin');
-			wifiTone = 'good';
-			wifiBadge = _('WFO Active');
-			wifiSub = _('Dual-PE Wi-Fi hardware offload is active (PE0 RX/uplink + PE1 TX/downlink A-MSDU, zero ARM forwarding overhead).');
+		if (showWfoControls) {
+			if (wfoWdState === 'degraded') {
+				wifiText = _('Wireless WFO degraded (%s) · Host CPU fallback active').format((wifi.phys || []).join(', ') || 'wlan');
+				wifiTone = 'danger';
+				wifiBadge = _('Degraded (Host CPU)');
+				wifiSub = _('WFO watchdog fell back to host ARM CPU after recovery failure; click "Reset WFO PE" below to attempt hardware offload recovery.');
+			} else if (wfoWdState === 'recovering') {
+				wifiText = _('Wireless WFO recovering (%s) · %s').format((wifi.phys || []).join(', ') || 'wlan', wifi.wfo_fw || 'rtl9617c/pe-radio-{rx,tx}.bin');
+				wifiTone = 'warn';
+				wifiBadge = _('Recovering');
+				wifiSub = _('WFO watchdog is reloading PE0/PE1 firmware; wireless traffic continues safely while hardware offload recovers.');
+			} else {
+				wifiText = _('Wireless WFO active (%s) · %s').format((wifi.phys || []).join(', '), wifi.wfo_fw || 'rtl9617c/pe-radio-{rx,tx}.bin');
+				wifiTone = anyWfoFault ? 'danger' : 'good';
+				wifiBadge = anyWfoFault ? _('Fault Protected') : _('WFO Running');
+				wifiSub = _('Dual-PE Wi-Fi hardware offload is active (PE0 RX/uplink + PE1 TX/downlink A-MSDU, zero ARM forwarding overhead).');
+			}
 		} else if (wifi.wfo_available && wifi.wfo_boot_enabled === false) {
 			wifiText = _('Wireless (%s) · WFO disabled (Host CPU Wi-Fi active)').format((wifi.phys || []).join(', '));
 			wifiTone = 'warn';
@@ -330,7 +409,7 @@ return view.extend({
 			E('div', { 'class': 'rp-card' }, [
 				E('div', { 'class': 'rp-card-head' }, [
 					E('h3', _('Current Operating Mode')),
-					badge(modeLabel, anyRunning ? 'good' : '')
+					badge(modeLabel, anyRunning ? 'good' : (wfoWdState === 'recovering' ? 'warn' : (wfoWdState === 'degraded' ? 'danger' : '')))
 				]),
 				E('div', { 'class': 'rp-kpi' }, modeKpi),
 				E('div', { 'class': 'rp-kpi-sub' }, modeSub)
@@ -443,6 +522,49 @@ return view.extend({
 				: _('In "General Data-Plane Offload" mode, multiple wired offload features share the same bare-metal firmware without exclusive conflict (even on wireless models once WFO is disabled via reboot). When a PE core has no active features, it is automatically reset and clock-gated (PD_OFFLOAD) to reduce power consumption and heat.'))
 		].filter(Boolean));
 
+		/* 2b. WFO Watchdog & Self-Healing status banner */
+		var wfoBanner = null;
+		if (showWfoControls) {
+			var wdBannerStyle = wfoWdState === 'degraded'
+				? 'border-color:var(--rp-danger);background:color-mix(in srgb, var(--rp-danger) 8%, var(--rp-surface))'
+				: (wfoWdState === 'recovering'
+					? 'border-color:var(--rp-warn);background:color-mix(in srgb, var(--rp-warn) 8%, var(--rp-surface))'
+					: null);
+			var wdBannerParts = [ fmtWatchdogSummary(wfoWd) ];
+			if (wfoWdReason) {
+				wdBannerParts.push(
+					Number(wfoWd.last_ms) > 0
+						? _('Last Reason: %s (%d ms)').format(wfoWdReason, Number(wfoWd.last_ms))
+						: _('Last Reason: %s').format(wfoWdReason)
+				);
+			}
+			if (Number(wfoWd.failures) > 0)
+				wdBannerParts.push(_('Failures: %d').format(Number(wfoWd.failures)));
+			if (Number(wfoWd.hb_interval_ms) > 0)
+				wdBannerParts.push(_('Heartbeat Interval: %d ms').format(Number(wfoWd.hb_interval_ms)));
+
+			wfoBanner = E('div', { 'class': 'rp-card', 'style': wdBannerStyle }, [
+				E('div', { 'class': 'rp-card-head', 'style': 'margin-bottom:6px;align-items:center' }, [
+					E('h3', _('WFO Watchdog & Self-Healing Status')),
+					E('div', { 'class': 'rp-actions' }, [
+						watchdogBadge(wfoWdState, anyWfoFault),
+						E('button', {
+							'type': 'button',
+							'class': 'cbi-button cbi-button-action rp-btn-sm',
+							'disabled': (!canWrite || wfoWdState === 'recovering') ? 'disabled' : null,
+							'title': wfoWdState === 'recovering'
+								? _('WFO recovery is already in progress')
+								: _('Reset and reload PE0/PE1 WFO firmware'),
+							'click': function() {
+								self.confirmRecoverWfo(wfoWdState);
+							}
+						}, _('Reset WFO PE'))
+					])
+				]),
+				E('div', { 'class': 'rp-note rp-mono', 'style': 'margin-top:0;color:var(--rp-text)' }, wdBannerParts.join(' · '))
+			]);
+		}
+
 		/* 3. Per-core PE0 / PE1 cards */
 		var coreCards = cores.map(function(c) {
 			var isWfoCore = (c.owner === 'kernel_wfo' && c.wfo);
@@ -452,13 +574,31 @@ return view.extend({
 			if (isWfoCore) {
 				var w = c.wfo;
 				var isPe0 = (w.role === 'rx_uplink' || c.core === 0);
+				var cWd = w.watchdog || {
+					state: c.watchdog_state || wfoWdState,
+					recoveries: c.recovery_count != null ? c.recovery_count : (wfoWd.recoveries || 0),
+					failures: c.recovery_failures != null ? c.recovery_failures : (wfoWd.failures || 0),
+					hangs: c.hang_count != null ? c.hang_count : (wfoWd.hangs || 0),
+					faults: c.fault_count != null ? c.fault_count : (wfoWd.faults || 0),
+					last_reason: c.last_recovery_reason || wfoWdReason,
+					last_ms: c.last_recovery_ms != null ? c.last_recovery_ms : (wfoWd.last_ms || 0),
+					hb_interval_ms: c.hb_interval_ms != null ? c.hb_interval_ms : (wfoWd.hb_interval_ms || 0)
+				};
+				var cardWdState = (cWd.state && cWd.state !== 'ok') ? cWd.state : wfoWdState;
+				var cardWdReason = cleanWatchdogReason(cWd.last_reason || wfoWdReason);
+				var isDegraded = (cardWdState === 'degraded');
+				var isRecovering = (cardWdState === 'recovering');
 				var utilPct = isRun ? (Number(c.util_permille) || 0) : 0;
 				var winMs = Number(c.window_cycles) || 0;
 				var busyMs = Number(c.busy_cycles) || 0;
 				var busyWindowStr = winMs > 0
 					? ((busyMs / 1000000).toFixed(2) + ' / ' + (winMs / 1000000).toFixed(0) + ' ms')
 					: '--';
-				var wBadge = isFault ? badge(_('Fault Protected'), 'danger') : badge(_('WFO Running'), 'good');
+				var wBadge = watchdogBadge(cardWdState, isFault);
+				var wMeterCls = (isFault || isDegraded)
+					? 'rp-meter is-danger'
+					: (isRecovering ? 'rp-meter is-warn' : meterClass(utilPct));
+				var wMeterWidth = isFault ? 100 : (isDegraded ? 0 : (utilPct / 10));
 				var wKpi = fmtPct(utilPct);
 				var wFramesSub = isPe0
 					? fmtCount(w.ul_fwd || 0) + ' ' + _('frames')
@@ -472,7 +612,28 @@ return view.extend({
 					E('div', {}, _('Watchdog Heartbeat: %s').format(String(c.heartbeat || 0))),
 					E('div', {}, _('Busy / Window: %s').format(busyWindowStr))
 				];
-				var wMeta = isPe0 ? wCommonMeta.concat([
+				var wWdMeta = [
+					E('div', { 'style': 'grid-column:1 / -1' }, fmtWatchdogSummary({
+						state: cardWdState,
+						recoveries: cWd.recoveries,
+						hangs: cWd.hangs,
+						faults: cWd.faults
+					}))
+				];
+				if (cardWdReason) {
+					wWdMeta.push(E('div', { 'style': 'grid-column:1 / -1' },
+						Number(cWd.last_ms) > 0
+							? _('Last Reason: %s (%d ms)').format(cardWdReason, Number(cWd.last_ms))
+							: _('Last Reason: %s').format(cardWdReason)
+					));
+				}
+				if (c.exc_badvaddr && c.exc_badvaddr !== '0x00000000') {
+					wWdMeta.push(E('div', { 'style': 'grid-column:1 / -1' }, [
+						_('Last Fault EPC / BadVAddr:'), ' ',
+						E('span', { 'class': 'rp-mono' }, (c.exc_epc || '0x00000000') + ' / ' + c.exc_badvaddr)
+					]));
+				}
+				var wMeta = (isPe0 ? wCommonMeta.concat([
 					E('div', {}, [ _('WFO Firmware:'), ' ', E('span', { 'class': 'rp-mono' }, w.firmware || 'rtl9617c/pe-radio-rx.bin') ]),
 					E('div', {}, _('Attached Radios: %d (%s)').format(w.radios || 0, (w.vps && w.vps.length) ? w.vps.join(', ') : '--')),
 					E('div', {}, _('Air Captured: %s').format(fmtCount(w.cap || 0))),
@@ -486,7 +647,7 @@ return view.extend({
 					E('div', {}, _('HW MPDU / A-MSDU: %s / %s').format(fmtCount(w.mpdu || 0), fmtCount(w.amsdu || 0))),
 					E('div', {}, _('TX Drops / Failures: %s / %s').format(fmtCount(w.drop || 0), fmtCount(w.ni_fail || 0))),
 					E('div', {}, _('Active Peers / Faults: %s / %s').format(String(w.peers || 0), String(w.faults || 0)))
-				]);
+				])).concat(wWdMeta);
 
 				return E('div', { 'class': 'rp-card' }, [
 					E('div', { 'class': 'rp-card-head' }, [
@@ -497,8 +658,8 @@ return view.extend({
 						E('div', { 'class': 'rp-kpi' }, wKpi),
 						E('div', { 'class': 'rp-kpi-sub' }, fmtMhz(c.pe_clk_hz || st.pe_clk_hz) + ' · ' + wFramesSub)
 					]),
-					E('div', { 'class': isFault ? 'rp-meter is-danger' : meterClass(utilPct) }, [
-						E('span', { 'style': 'width:' + (isFault ? 100 : (utilPct / 10)).toFixed(1) + '%' })
+					E('div', { 'class': wMeterCls }, [
+						E('span', { 'style': 'width:' + wMeterWidth.toFixed(1) + '%' })
 					]),
 					E('div', { 'style': 'margin-top:6px;min-height:26px' }, [
 						E('span', { 'class': 'rp-pill' }, wPill)
@@ -572,10 +733,19 @@ return view.extend({
 		var wfoRadioCard = null;
 		if (radios.length > 0) {
 			var radioRows = radios.map(function(r) {
-				var rOk = r.attached && r.running && !r.faults;
-				var rBadge = r.faults
-					? badge(_('Fault Protected'), 'danger')
-					: (rOk ? badge(_('WFO Running'), 'good') : badge(_('Detached'), 'warn'));
+				var rWdState = (r.watchdog && r.watchdog.state) || (wfoWdState !== 'ok' ? wfoWdState : '');
+				var rOk = r.attached && r.running && (rWdState === 'ok' || (!rWdState && !r.faults));
+				var rBadge;
+				if (rWdState === 'degraded')
+					rBadge = badge(_('Degraded (Host CPU)'), 'danger');
+				else if (rWdState === 'recovering')
+					rBadge = badge(_('Recovering'), 'warn');
+				else if (!rWdState && r.faults)
+					rBadge = badge(_('Fault Protected'), 'danger');
+				else if (rOk)
+					rBadge = badge(_('WFO Running'), 'good');
+				else
+					rBadge = badge(_('Detached'), 'warn');
 				var hwPath = 'Slot ' + r.slot + ' · CPU' + r.cpu + ' · EQ' + r.eq + ' · VP' + r.vp;
 				var dlInfo = fmtCount(r.pe1_ni_rec || 0) + ' · A-MSDU ' + fmtCount(r.pe1_amsdu || 0) + ' · ' + _('Fail %s').format(String(r.pe1_ni_fail || 0));
 				var ulInfo = fmtCount(r.pe0_ul_fwd || 0) + ' · A-MSDU ' + fmtCount(r.pe0_ul_amsdu || 0) + ' · ' + _('Busy %s').format(fmtCount(r.pe0_ni_busy || 0));
@@ -775,6 +945,7 @@ return view.extend({
 			]),
 			summaryGrid,
 			modeCard,
+			wfoBanner,
 			E('div', { 'class': 'rp-grid' }, coreCards),
 			wfoRadioCard,
 			featCard,

@@ -4,7 +4,7 @@ LUCI_TITLE:=LuCI dashboard and control panel for Realtek Taurus (RTL9617C/9615C/
 LUCI_DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c) +luci-base +rtl9617c-pe-offload
 LUCI_PKGARCH:=all
 PKG_VERSION:=2.1.0
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKG_LICENSE:=GPL-2.0-only
 # CSSTidy 1.3 breaks CSS custom properties and responsive grid rules.
 CONFIG_LUCI_CSSTIDY:=
